@@ -505,7 +505,7 @@ export default function AdminDashboardPage() {
         <div className="w-full max-w-md rounded-3xl border border-white/30 bg-white p-7 shadow-2xl">
           <div className="flex flex-col items-center text-center">
             <img
-              src="/logo-pbsi.png"
+              src="/logo.png"
               alt="Logo PBSI"
               className="h-14 w-14 rounded-2xl border border-emerald-100 bg-emerald-50 p-1.5 object-contain"
             />
@@ -617,7 +617,7 @@ export default function AdminDashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-full border border-white/15 bg-emerald-950/90 px-3 py-2 shadow-xl backdrop-blur-md">
           <Link href="/" className="flex items-center gap-2.5 pl-2">
             <img
-              src="/logo-pbsi.png"
+              src="/logo.png"
               alt="Logo PBSI"
               className="h-8 w-8 rounded-full bg-white p-0.5 object-contain"
             />
