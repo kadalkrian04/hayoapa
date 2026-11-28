@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
+import AdminFinancePanel from "@/components/AdminFinancePanel";
 import AdminSponsorPanel from "@/components/AdminSponsorPanel";
 import AdminPaymentSettingsPanel from "@/components/AdminPaymentSettingsPanel";
 import {
@@ -829,17 +830,20 @@ export default function AdminDashboardPage() {
           )}
         </div>
 
-        {/* Bagian 3: Khusus Super Admin - Kelola Akun Admin Panitia */}
+        {/* Bagian 3: Laporan Keuangan Detail & Export Excel (Admin & Super Admin) */}
+        <AdminFinancePanel tournaments={tournaments} />
+
+        {/* Bagian 4: Khusus Super Admin - Kelola Akun Admin Panitia */}
         {currentUser.role === "SUPER_ADMIN" && (
           <div className="rounded-3xl border border-yellow-300/60 bg-white p-6 shadow-xl">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-emerald-700" />
               <h2 className="text-lg font-extrabold text-slate-900">
-                3. Kelola Akun Admin Panitia (Khusus Super Admin)
+                4. Kelola Akun Admin Panitia (Khusus Super Admin)
               </h2>
             </div>
             <p className="text-xs text-slate-500">
-              Tambahkan akun panitia untuk membantu kelola event &amp; upload Excel tanpa memberikan akses Super Admin.
+              Tambahkan akun panitia untuk membantu kelola event, upload Excel, & lihat laporan keuangan.
             </p>
 
             <form onSubmit={handleCreateAdmin} className="mt-4 grid gap-3 md:grid-cols-12">
@@ -921,10 +925,10 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* Bagian 4: Khusus Super Admin - Kelola Sponsor & Iklan */}
+        {/* Bagian 5: Khusus Super Admin - Kelola Sponsor & Iklan */}
         {currentUser.role === "SUPER_ADMIN" && <AdminSponsorPanel />}
 
-        {/* Bagian 5: Khusus Super Admin - Pengaturan API Solosmartpay */}
+        {/* Bagian 6: Khusus Super Admin - Pengaturan API Solosmartpay */}
         {currentUser.role === "SUPER_ADMIN" && <AdminPaymentSettingsPanel />}
       </main>
     </div>
