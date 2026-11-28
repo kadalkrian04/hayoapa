@@ -21,8 +21,9 @@ interface ParsedParticipant {
 
 export async function POST(req: Request) {
   try {
-    const { admin_password, event_code, rows } = (await req.json()) as {
+    const { admin_password, tournament_id, event_code, rows } = (await req.json()) as {
       admin_password: string;
+      tournament_id: number;
       event_code: string;
       rows: ParsedParticipant[];
     };
@@ -32,9 +33,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Password Admin salah." }, { status: 401 });
     }
 
-    if (!event_code || !Array.isArray(rows) || rows.length === 0) {
+    if (!tournament_id || !event_code || !Array.isArray(rows) || rows.length === 0) {
       return NextResponse.json(
-        { error: "Kode golongan dan data peserta wajib ada." },
+        { error: "Event tujuan, kode golongan, dan data peserta wajib ada." },
         { status: 400 }
       );
     }
@@ -60,11 +61,12 @@ export async function POST(req: Request) {
 
       await sql`
         INSERT INTO participants (
-          event_id, unique_key, id_pbsi, nama_depan, nama_belakang, tgl_lahir,
+          tournament_id, event_id, unique_key, id_pbsi, nama_depan, nama_belakang, tgl_lahir,
           gender, klub, kota_kab, propinsi, tgl_daftar_kej, yang_mendaftarkan,
           partner_id_pbsi, partner_nama_depan, partner_nama_belakang, partner_klub,
           amount
         ) VALUES (
+          ${tournament_id},
           ${eventId},
           ${row.unique_key},
           ${row.id_pbsi},
@@ -83,7 +85,7 @@ export async function POST(req: Request) {
           ${row.partner_klub || null},
           ${eventPrice}
         )
-        ON CONFLICT (event_id, unique_key) DO UPDATE SET
+        ON CONFLICT (tournament_id, event_id, unique_key) DO UPDATE SET
           nama_depan = EXCLUDED.nama_depan,
           nama_belakang = EXCLUDED.nama_belakang,
           klub = EXCLUDED.klub,

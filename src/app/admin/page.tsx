@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
 import {
@@ -11,7 +11,21 @@ import {
   Loader2,
   ArrowLeft,
   Lock,
+  Plus,
+  Calendar,
+  MapPin,
+  Power,
 } from "lucide-react";
+
+interface Tournament {
+  id: number;
+  name: string;
+  event_date: string;
+  location: string;
+  is_active: boolean;
+  total_participants: number;
+  paid_participants: number;
+}
 
 interface ParsedParticipant {
   unique_key: string;
@@ -40,7 +54,6 @@ interface SheetBatch {
   message?: string;
 }
 
-// Helper membaca nilai kolom Excel meski ada spasi berlebih di header (misal "KLUB ")
 function getCol(row: Record<string, unknown>, targetKey: string): string {
   const foundKey = Object.keys(row).find(
     (k) => k.trim().toUpperCase() === targetKey.toUpperCase()
@@ -50,13 +63,111 @@ function getCol(row: Record<string, unknown>, targetKey: string): string {
   return val !== undefined && val !== null ? String(val).trim() : "";
 }
 
-export default function AdminUploadPage() {
+export default function AdminMultiEventPage() {
   const [password, setPassword] = useState("");
+  const [tournaments, setTournaments] = useState<Tournament[]>([]);
+  const [selectedTournamentId, setSelectedTournamentId] = useState<string>("");
+
+  // Form Buat Event Baru
+  const [newName, setNewName] = useState("");
+  const [newDate, setNewDate] = useState("");
+  const [newLocation, setNewLocation] = useState("");
+  const [creatingEvent, setCreatingEvent] = useState(false);
+
+  // State Upload Excel
   const [fileName, setFileName] = useState("");
   const [batches, setBatches] = useState<SheetBatch[]>([]);
   const [uploading, setUploading] = useState(false);
   const [globalError, setGlobalError] = useState("");
   const [globalSuccess, setGlobalSuccess] = useState("");
+
+  const loadTournaments = async () => {
+    try {
+      const res = await fetch("/api/tournaments?all=true", { cache: "no-store" });
+      const data = await res.json();
+      const list: Tournament[] = data.tournaments || [];
+      setTournaments(list);
+      if (list.length > 0 && !selectedTournamentId) {
+        const firstActive = list.find((t) => t.is_active) || list[0];
+        setSelectedTournamentId(String(firstActive.id));
+      }
+    } catch {
+      setGlobalError("Gagal memuat daftar event.");
+    }
+  };
+
+  useEffect(() => {
+    loadTournaments();
+  }, []);
+
+  const handleCreateTournament = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGlobalError("");
+    setGlobalSuccess("");
+
+    if (!password.trim()) {
+      setGlobalError("Masukkan Password Admin terlebih dahulu.");
+      return;
+    }
+
+    setCreatingEvent(true);
+    try {
+      const res = await fetch("/api/tournaments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          admin_password: password,
+          name: newName,
+          event_date: newDate,
+          location: newLocation,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setGlobalError(data.error || "Gagal membuat event.");
+      } else {
+        setNewName("");
+        setNewDate("");
+        setNewLocation("");
+        setGlobalSuccess(`Event "${data.tournament.name}" berhasil dibuat.`);
+        setSelectedTournamentId(String(data.tournament.id));
+        await loadTournaments();
+      }
+    } catch {
+      setGlobalError("Gangguan koneksi saat membuat event.");
+    } finally {
+      setCreatingEvent(false);
+    }
+  };
+
+  const handleToggleActive = async (t: Tournament) => {
+    setGlobalError("");
+    setGlobalSuccess("");
+    if (!password.trim()) {
+      setGlobalError("Masukkan Password Admin terlebih dahulu untuk mengubah status event.");
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/tournaments", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          admin_password: password,
+          id: t.id,
+          is_active: !t.is_active,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setGlobalError(data.error || "Gagal mengubah status.");
+      } else {
+        await loadTournaments();
+      }
+    } catch {
+      setGlobalError("Gangguan jaringan.");
+    }
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -69,11 +180,9 @@ export default function AdminUploadPage() {
     try {
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: "array" });
-
       const parsedBatches: SheetBatch[] = [];
 
       for (const sheetName of workbook.SheetNames) {
-        // Ambil kode golongan di depan tanda "-" (contoh: "UDPI - UTAMA" -> "UDPI")
         const eventCode = sheetName.split("-")[0].trim().toUpperCase();
         if (!eventCode) continue;
 
@@ -86,7 +195,6 @@ export default function AdminUploadPage() {
         const participants: ParsedParticipant[] = [];
 
         if (!isGanda) {
-          // Kategori Tunggal: 1 baris = 1 peserta
           for (const r of rawRows) {
             const idPbsi = getCol(r, "ID PBSI");
             const namaDepan = getCol(r, "NAMA DEPAN");
@@ -111,17 +219,14 @@ export default function AdminUploadPage() {
             });
           }
         } else {
-          // Kategori Ganda: Baris dengan kolom NO terisi = Pemain 1, baris berikutnya (NO kosong) = Pasangan
           for (let i = 0; i < rawRows.length; i++) {
             const r = rawRows[i];
             const noCol = getCol(r, "NO");
             const idPbsi = getCol(r, "ID PBSI");
             const namaDepan = getCol(r, "NAMA DEPAN");
-
             if (!idPbsi || !namaDepan) continue;
 
             if (noCol !== "") {
-              // Cek baris berikutnya apakah pasangan (NO kosong)
               const nextRow = rawRows[i + 1];
               let partnerId: string | null = null;
               let partnerDepan: string | null = null;
@@ -133,7 +238,7 @@ export default function AdminUploadPage() {
                 partnerDepan = getCol(nextRow, "NAMA DEPAN");
                 partnerBelakang = getCol(nextRow, "NAMA BELAKANG");
                 partnerKlub = getCol(nextRow, "KLUB");
-                i++; // Lewati baris pasangan karena sudah digabung
+                i++;
               }
 
               const uniqueKey = partnerId ? `${idPbsi}_${partnerId}` : idPbsi;
@@ -174,8 +279,7 @@ export default function AdminUploadPage() {
         setGlobalError("Tidak ada data peserta yang terbaca dari file Excel ini.");
       }
       setBatches(parsedBatches);
-    } catch (err) {
-      console.error(err);
+    } catch {
       setGlobalError("Gagal membaca file Excel. Pastikan format .xls atau .xlsx valid.");
     }
   };
@@ -183,6 +287,10 @@ export default function AdminUploadPage() {
   const handleUploadAll = async () => {
     if (!password.trim()) {
       setGlobalError("Masukkan Password Admin terlebih dahulu.");
+      return;
+    }
+    if (!selectedTournamentId) {
+      setGlobalError("Pilih Event / Kejuaraan tujuan terlebih dahulu.");
       return;
     }
     if (batches.length === 0) return;
@@ -196,7 +304,6 @@ export default function AdminUploadPage() {
 
     for (let idx = 0; idx < batches.length; idx++) {
       const batch = batches[idx];
-
       setBatches((prev) =>
         prev.map((b, i) => (i === idx ? { ...b, status: "uploading", message: "Mengupload..." } : b))
       );
@@ -207,13 +314,13 @@ export default function AdminUploadPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             admin_password: password,
+            tournament_id: Number(selectedTournamentId),
             event_code: batch.eventCode,
             rows: batch.rows,
           }),
         });
 
         const data = await res.json();
-
         if (!res.ok) {
           errorSheets++;
           setBatches((prev) =>
@@ -245,8 +352,10 @@ export default function AdminUploadPage() {
     }
 
     setUploading(false);
+    await loadTournaments();
+
     if (errorSheets === 0) {
-      setGlobalSuccess(`Selesai! Total ${totalSaved} peserta/pasangan berhasil masuk ke database.`);
+      setGlobalSuccess(`Selesai! Total ${totalSaved} peserta/pasangan berhasil masuk ke event terpilih.`);
     } else {
       setGlobalError(`Selesai dengan ${errorSheets} sheet gagal. Cek status di tabel bawah.`);
     }
@@ -255,9 +364,9 @@ export default function AdminUploadPage() {
   const totalPreviewRows = batches.reduce((acc, b) => acc + b.rows.length, 0);
 
   return (
-    <div className="relative min-h-screen bg-gradient-to-b from-emerald-700 via-emerald-600 to-lime-500 px-4 pb-16 pt-6">
+    <div className="min-h-screen bg-gradient-to-b from-emerald-700 via-emerald-600 to-lime-500 px-4 pb-16 pt-6">
       {/* Floating Pill Navbar */}
-      <header className="mx-auto max-w-4xl">
+      <header className="mx-auto max-w-5xl">
         <nav className="flex items-center justify-between rounded-full border border-white/15 bg-emerald-950/85 px-3 py-2 shadow-xl backdrop-blur-md">
           <Link href="/" className="flex items-center gap-2.5 pl-2">
             <img
@@ -265,7 +374,7 @@ export default function AdminUploadPage() {
               alt="Logo PBSI"
               className="h-8 w-8 rounded-full bg-white p-0.5 object-contain"
             />
-            <span className="text-sm font-bold text-white">Admin PBSI</span>
+            <span className="text-sm font-bold text-white">Admin Multi-Event PBSI</span>
           </Link>
           <Link
             href="/"
@@ -276,17 +385,19 @@ export default function AdminUploadPage() {
         </nav>
       </header>
 
-      {/* Main Card */}
-      <main className="mx-auto mt-8 max-w-4xl">
-        <div className="rounded-3xl border border-white/30 bg-white p-6 shadow-2xl md:p-8">
-          <div className="border-b border-slate-100 pb-5">
-            <h1 className="text-xl font-extrabold text-slate-900 md:text-2xl">
-              Upload Data Excel Peserta (SI PBSI)
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Upload 1 file Excel (.xls / .xlsx) — sistem otomatis membaca semua sheet golongan dan menggabungkan pasangan Ganda.
-            </p>
-          </div>
+      <main className="mx-auto mt-8 max-w-5xl space-y-6">
+        {/* Password Admin Global */}
+        <div className="rounded-3xl border border-white/30 bg-white p-5 shadow-xl">
+          <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-900">
+            <Lock className="h-3.5 w-3.5" /> Password Admin (Wajib diisi untuk kelola event &amp; upload)
+          </label>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Masukkan ADMIN_PASSWORD dari Vercel"
+            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+          />
 
           {globalError && (
             <div className="mt-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
@@ -301,23 +412,137 @@ export default function AdminUploadPage() {
               {globalSuccess}
             </div>
           )}
+        </div>
 
-          {/* Input Password Admin */}
-          <div className="mt-5">
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-900">
-              <Lock className="h-3.5 w-3.5" /> Password Admin
-            </label>
+        {/* Bagian 1: Kelola Event / Kejuaraan */}
+        <div className="rounded-3xl border border-white/30 bg-white p-6 shadow-xl">
+          <h2 className="text-lg font-extrabold text-slate-900">
+            1. Kelola Event / Kejuaraan
+          </h2>
+          <p className="text-xs text-slate-500">
+            Buat beberapa event sekaligus bila jadwal berdekatan. Event berstatus Aktif akan tampil di halaman utama.
+          </p>
+
+          <form onSubmit={handleCreateTournament} className="mt-4 grid gap-3 md:grid-cols-12">
             <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Masukkan ADMIN_PASSWORD dari Vercel"
-              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+              type="text"
+              required
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="Nama Kejuaraan (cth: Surabaya Open 2026)"
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-5"
             />
+            <input
+              type="text"
+              value={newDate}
+              onChange={(e) => setNewDate(e.target.value)}
+              placeholder="Tanggal (cth: 12-16 Des 2026)"
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-3"
+            />
+            <input
+              type="text"
+              value={newLocation}
+              onChange={(e) => setNewLocation(e.target.value)}
+              placeholder="Lokasi (cth: GOR Sudirman)"
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-2"
+            />
+            <button
+              type="submit"
+              disabled={creatingEvent}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60 md:col-span-2"
+            >
+              {creatingEvent ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              Tambah
+            </button>
+          </form>
+
+          {/* Daftar Event */}
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            {tournaments.map((t) => (
+              <div
+                key={t.id}
+                className={`flex items-center justify-between gap-3 rounded-2xl border p-4 ${
+                  t.is_active
+                    ? "border-emerald-200 bg-emerald-50/40"
+                    : "border-slate-200 bg-slate-50 opacity-70"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                        t.is_active
+                          ? "bg-emerald-600 text-white"
+                          : "bg-slate-400 text-white"
+                      }`}
+                    >
+                      {t.is_active ? "Aktif" : "Arsip"}
+                    </span>
+                    <span className="text-xs font-bold text-emerald-800">
+                      {t.paid_participants}/{t.total_participants} Lunas
+                    </span>
+                  </div>
+                  <h3 className="mt-1 truncate font-bold text-slate-900">{t.name}</h3>
+                  <div className="mt-0.5 flex flex-wrap gap-3 text-[11px] text-slate-500">
+                    {t.event_date && (
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="h-3 w-3" /> {t.event_date}
+                      </span>
+                    )}
+                    {t.location && (
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3 w-3" /> {t.location}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleToggleActive(t)}
+                  title={t.is_active ? "Arsipkan Event" : "Aktifkan Event"}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                    t.is_active
+                      ? "bg-slate-200 text-slate-700 hover:bg-slate-300"
+                      : "bg-emerald-600 text-white hover:bg-emerald-700"
+                  }`}
+                >
+                  <Power className="h-3.5 w-3.5" />
+                  {t.is_active ? "Arsipkan" : "Aktifkan"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Bagian 2: Upload Excel Peserta ke Event Terpilih */}
+        <div className="rounded-3xl border border-white/30 bg-white p-6 shadow-xl">
+          <h2 className="text-lg font-extrabold text-slate-900">
+            2. Upload Excel Peserta (SI PBSI)
+          </h2>
+          <p className="text-xs text-slate-500">
+            Pilih event tujuan, lalu upload 1 file Excel (.xls / .xlsx). Semua sheet golongan otomatis diproses.
+          </p>
+
+          <div className="mt-4">
+            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-emerald-900">
+              Pilih Event Tujuan *
+            </label>
+            <select
+              value={selectedTournamentId}
+              onChange={(e) => setSelectedTournamentId(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-base font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none"
+            >
+              {tournaments.length === 0 && <option value="">Belum ada event</option>}
+              {tournaments.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} {t.is_active ? "(Aktif)" : "(Arsip)"}
+                </option>
+              ))}
+            </select>
           </div>
 
-          {/* Dropzone Excel */}
-          <div className="mt-5">
+          <div className="mt-4">
             <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 px-4 py-8 text-center transition hover:bg-emerald-50">
               <FileSpreadsheet className="h-10 w-10 text-emerald-600" />
               <span className="mt-3 text-sm font-bold text-emerald-950">
@@ -335,16 +560,15 @@ export default function AdminUploadPage() {
             </label>
           </div>
 
-          {/* Preview Sheet & Tombol Upload */}
           {batches.length > 0 && (
             <div className="mt-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 p-4 border border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
                 <div>
                   <p className="text-sm font-bold text-slate-900">
                     Terdeteksi {batches.length} Sheet Golongan
                   </p>
                   <p className="text-xs text-slate-500">
-                    Total {totalPreviewRows} peserta / pasangan siap disimpan ke NeonDB
+                    Total {totalPreviewRows} peserta / pasangan siap disimpan
                   </p>
                 </div>
                 <button
@@ -357,12 +581,11 @@ export default function AdminUploadPage() {
                   ) : (
                     <Upload className="h-4 w-4" />
                   )}
-                  {uploading ? "Sedang Mengupload..." : "Upload Semua ke Database"}
+                  {uploading ? "Sedang Mengupload..." : "Upload Semua ke Event Ini"}
                 </button>
               </div>
 
-              {/* Tabel Status per Sheet (Scrollable) */}
-              <div className="max-h-[360px] overflow-y-auto rounded-2xl border border-slate-200">
+              <div className="max-h-[340px] overflow-y-auto rounded-2xl border border-slate-200">
                 <table className="w-full text-left text-sm">
                   <thead className="sticky top-0 bg-emerald-50 text-xs font-bold uppercase text-emerald-900">
                     <tr>
