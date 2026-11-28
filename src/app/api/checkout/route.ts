@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     }
 
     const selected = await sql`
-      SELECT id, amount, payment_status, nama_depan
+      SELECT id, tournament_id, amount, payment_status, nama_depan
       FROM participants
       WHERE id = ANY(${participant_ids}::int[])
     `;
@@ -45,6 +45,7 @@ export async function POST(req: Request) {
       );
     }
 
+    const tournamentId = selected[0].tournament_id || null;
     const totalAmount = selected.reduce((sum, p) => sum + Number(p.amount), 0);
     const refId = `PBSI-${Date.now()}-${selected.length}P`.slice(0, 50);
     const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
@@ -57,9 +58,9 @@ export async function POST(req: Request) {
 
     const insertedOrder = await sql`
       INSERT INTO checkout_orders (
-        ref_id, buyer_name, buyer_phone, total_amount, item_count, payment_status, pay_url
+        tournament_id, ref_id, buyer_name, buyer_phone, total_amount, item_count, payment_status, pay_url
       ) VALUES (
-        ${refId}, ${buyer_name.trim()}, ${buyer_phone.trim()}, ${totalAmount}, ${selected.length}, 'PENDING', ${checkout.checkoutUrl}
+        ${tournamentId}, ${refId}, ${buyer_name.trim()}, ${buyer_phone.trim()}, ${totalAmount}, ${selected.length}, 'PENDING', ${checkout.checkoutUrl}
       )
       RETURNING id
     `;

@@ -11,10 +11,22 @@ import {
   Users,
   X,
   CreditCard,
+  Calendar,
+  MapPin,
+  Trophy,
 } from "lucide-react";
+
+interface Tournament {
+  id: number;
+  name: string;
+  event_date: string;
+  location: string;
+  total_participants: number;
+}
 
 interface Participant {
   id: number;
+  tournament_id: number;
   event_id: number;
   event_code: string;
   event_name: string;
@@ -35,6 +47,9 @@ interface Participant {
 }
 
 export default function CheckoutBoard() {
+  const [tournaments, setTournaments] = useState<Tournament[]>([]);
+  const [activeTournamentId, setActiveTournamentId] = useState<number | null>(null);
+
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -44,7 +59,7 @@ export default function CheckoutBoard() {
   const [eventFilter, setEventFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "UNPAID" | "PAID">("ALL");
 
-  // Keranjang Checklist (ID peserta)
+  // Keranjang Checklist
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
   // Modal Checkout
@@ -54,10 +69,30 @@ export default function CheckoutBoard() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
-  const fetchParticipants = async (isManual = false) => {
+  // 1. Muat daftar event aktif
+  useEffect(() => {
+    fetch("/api/tournaments", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        const list: Tournament[] = data.tournaments || [];
+        setTournaments(list);
+        if (list.length > 0) {
+          setActiveTournamentId(list[0].id);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch(() => setLoading(false));
+  }, []);
+
+  // 2. Muat peserta sesuai event yang dipilih
+  const fetchParticipants = async (tournamentId: number, isManual = false) => {
     if (isManual) setRefreshing(true);
+    else setLoading(true);
     try {
-      const res = await fetch("/api/participants", { cache: "no-store" });
+      const res = await fetch(`/api/participants?tournament_id=${tournamentId}`, {
+        cache: "no-store",
+      });
       const data = await res.json();
       setParticipants(data.participants || []);
     } catch {
@@ -69,17 +104,20 @@ export default function CheckoutBoard() {
   };
 
   useEffect(() => {
-    fetchParticipants();
-  }, []);
+    if (activeTournamentId !== null) {
+      setSelectedIds([]);
+      setEventFilter("ALL");
+      setSearch("");
+      fetchParticipants(activeTournamentId);
+    }
+  }, [activeTournamentId]);
 
-  // Daftar kode golongan unik untuk dropdown filter
   const eventOptions = useMemo(() => {
     const map = new Map<string, string>();
     participants.forEach((p) => map.set(p.event_code, p.event_name));
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [participants]);
 
-  // Hasil filter tabel
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return participants.filter((p) => {
@@ -111,7 +149,6 @@ export default function CheckoutBoard() {
     );
   };
 
-  // Pilih / batal semua peserta UNPAID yang sedang tampil di hasil filter (memudahkan bayar per klub)
   const allFilteredSelected =
     unpaidInFiltered.length > 0 &&
     unpaidInFiltered.every((p) => selectedIds.includes(p.id));
@@ -172,6 +209,62 @@ export default function CheckoutBoard() {
 
   return (
     <div className="space-y-4">
+      {/* Pemilih Multi-Event */}
+      {tournaments.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-800">
+            <Trophy className="h-3.5 w-3.5 text-amber-500" />
+            Pilih Kejuaraan / Event Aktif
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {tournaments.map((t) => {
+              const isSelected = t.id === activeTournamentId;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveTournamentId(t.id)}
+                  className={`flex flex-col rounded-xl border p-3.5 text-left transition ${
+                    isSelected
+                      ? "border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/20"
+                      : "border-slate-200 bg-white hover:border-emerald-300 hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="font-extrabold text-slate-900 line-clamp-1">
+                      {t.name}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        isSelected
+                          ? "bg-emerald-600 text-white"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {t.total_participants} Peserta
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-slate-500">
+                    {t.event_date && (
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="h-3 w-3 text-emerald-600" />
+                        {t.event_date}
+                      </span>
+                    )}
+                    {t.location && (
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3 w-3 text-emerald-600" />
+                        {t.location}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Bar Pencarian & Filter */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="grid gap-3 md:grid-cols-12">
@@ -181,7 +274,7 @@ export default function CheckoutBoard() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari Nama Atlet, ID PBSI, atau Nama Klub..."
+              placeholder="Cari Nama Atlet, ID PBSI, atau Klub..."
               className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
             />
           </div>
@@ -204,8 +297,10 @@ export default function CheckoutBoard() {
           <div className="flex gap-2 md:col-span-3">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as "ALL" | "UNPAID" | "PAID")}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none"
+              onChange={(e) =>
+                setStatusFilter(e.target.value as "ALL" | "UNPAID" | "PAID")
+              }
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none"
             >
               <option value="ALL">Semua Status</option>
               <option value="UNPAID">Belum Bayar</option>
@@ -214,7 +309,9 @@ export default function CheckoutBoard() {
 
             <button
               type="button"
-              onClick={() => fetchParticipants(true)}
+              onClick={() =>
+                activeTournamentId && fetchParticipants(activeTournamentId, true)
+              }
               disabled={refreshing}
               title="Refresh data"
               className="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 px-3 text-slate-700 hover:bg-slate-100"
@@ -224,11 +321,9 @@ export default function CheckoutBoard() {
           </div>
         </div>
 
-        {/* Info & Tombol Pilih Massal */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
           <p className="text-slate-600">
-            Menampilkan <span className="font-bold text-slate-900">{filtered.length}</span> peserta
-            {search ? ` untuk pencarian "${search}"` : ""}. Centang peserta yang ingin dibayar.
+            Menampilkan <span className="font-bold text-slate-900">{filtered.length}</span> peserta. Centang peserta yang ingin dibayar.
           </p>
           {unpaidInFiltered.length > 0 && (
             <button
@@ -245,7 +340,7 @@ export default function CheckoutBoard() {
         </div>
       </div>
 
-      {/* Tabel Daftar Peserta Scrollable */}
+      {/* Daftar Peserta: Mobile Card (HP) & Desktop Table (PC) */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
           <div className="flex flex-col items-center justify-center gap-2 py-14 text-slate-500">
@@ -254,115 +349,214 @@ export default function CheckoutBoard() {
           </div>
         ) : filtered.length === 0 ? (
           <div className="py-14 text-center text-sm text-slate-500">
-            Data peserta tidak ditemukan. Pastikan admin sudah mengupload file Excel.
+            Data peserta tidak ditemukan untuk event ini.
           </div>
         ) : (
-          <div className="max-h-[520px] overflow-y-auto overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="sticky top-0 z-10 border-b border-emerald-100 bg-emerald-50 text-xs font-bold uppercase tracking-wider text-emerald-900">
-                <tr>
-                  <th className="w-12 px-4 py-3.5 text-center">Pilih</th>
-                  <th className="px-4 py-3.5">Golongan</th>
-                  <th className="px-4 py-3.5">Nama Atlet / Pasangan</th>
-                  <th className="px-4 py-3.5">Klub & Kota</th>
-                  <th className="px-4 py-3.5">Biaya</th>
-                  <th className="px-4 py-3.5">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
-                {filtered.map((p) => {
-                  const isPaid = p.payment_status === "PAID";
-                  const isChecked = selectedIds.includes(p.id);
+          <>
+            {/* TAMPILAN HP (Card List Scrollable) */}
+            <div className="max-h-[540px] divide-y divide-slate-100 overflow-y-auto md:hidden">
+              {filtered.map((p) => {
+                const isPaid = p.payment_status === "PAID";
+                const isChecked = selectedIds.includes(p.id);
 
-                  return (
-                    <tr
-                      key={p.id}
-                      onClick={() => !isPaid && toggleSelect(p.id)}
-                      className={`transition ${
-                        isPaid
-                          ? "bg-emerald-50/25"
-                          : isChecked
-                          ? "cursor-pointer bg-yellow-50/70"
-                          : "cursor-pointer hover:bg-slate-50"
-                      }`}
-                    >
-                      <td className="px-4 py-3.5 text-center">
-                        <input
-                          type="checkbox"
-                          disabled={isPaid}
-                          checked={isChecked}
-                          onChange={() => toggleSelect(p.id)}
-                          onClick={(e) => e.stopPropagation()}
-                          className="h-4 w-4 rounded border-slate-300 accent-emerald-600 disabled:opacity-40"
-                        />
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <span className="inline-block rounded-lg bg-emerald-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-emerald-800">
-                          {p.event_code}
-                        </span>
-                        <div className="mt-0.5 text-[11px] text-slate-500">
-                          {p.category_type}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="font-bold text-slate-900">
-                          {p.nama_depan} {p.nama_belakang}
-                        </div>
-                        <div className="font-mono text-[11px] text-slate-500">
-                          ID PBSI: {p.id_pbsi}
-                        </div>
-                        {p.partner_nama_depan && (
-                          <div className="mt-1 border-t border-dashed border-slate-200 pt-1">
-                            <div className="font-bold text-slate-800">
-                              &amp; {p.partner_nama_depan} {p.partner_nama_belakang}
-                            </div>
-                            <div className="font-mono text-[11px] text-slate-500">
-                              ID PBSI: {p.partner_id_pbsi}
-                            </div>
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="font-semibold text-slate-800">{p.klub || "-"}</div>
-                        <div className="text-xs text-slate-500">{p.kota_kab || "-"}</div>
-                      </td>
-                      <td className="px-4 py-3.5 font-extrabold text-slate-900">
-                        Rp {Number(p.amount).toLocaleString("id-ID")}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        {isPaid ? (
-                          <div>
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
-                              <CheckCircle2 className="h-3.5 w-3.5" /> LUNAS
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => !isPaid && toggleSelect(p.id)}
+                    className={`p-4 transition ${
+                      isPaid
+                        ? "bg-emerald-50/30"
+                        : isChecked
+                        ? "bg-yellow-50/80"
+                        : "bg-white active:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        disabled={isPaid}
+                        checked={isChecked}
+                        onChange={() => toggleSelect(p.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-1 h-5 w-5 shrink-0 rounded border-slate-300 accent-emerald-600 disabled:opacity-40"
+                      />
+                      <div className="min-w-0 flex-1">
+                        {/* Baris Atas: Kode Golongan + Status */}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-block rounded-lg bg-emerald-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-emerald-800">
+                            {p.event_code} • {p.category_type}
+                          </span>
+                          {isPaid ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                              <CheckCircle2 className="h-3 w-3" /> LUNAS
                             </span>
-                            {p.registration_number && (
-                              <div className="mt-1 font-mono text-[11px] font-bold text-emerald-800">
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                              <Clock className="h-3 w-3" /> BELUM BAYAR
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Nama Atlet & Pasangan */}
+                        <div className="mt-2">
+                          <p className="text-sm font-extrabold text-slate-900">
+                            {p.nama_depan} {p.nama_belakang}
+                          </p>
+                          <p className="font-mono text-[11px] text-slate-500">
+                            ID PBSI: {p.id_pbsi}
+                          </p>
+                          {p.partner_nama_depan && (
+                            <div className="mt-1 border-t border-dashed border-slate-200 pt-1">
+                              <p className="text-sm font-bold text-slate-800">
+                                & {p.partner_nama_depan} {p.partner_nama_belakang}
+                              </p>
+                              <p className="font-mono text-[11px] text-slate-500">
+                                ID PBSI: {p.partner_id_pbsi}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Baris Bawah: Klub + Biaya */}
+                        <div className="mt-2.5 flex items-end justify-between gap-2 border-t border-slate-100 pt-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-slate-700">
+                              {p.klub || "-"}
+                            </p>
+                            <p className="truncate text-[11px] text-slate-500">
+                              {p.kota_kab || "-"}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="text-sm font-black text-emerald-700">
+                              Rp {Number(p.amount).toLocaleString("id-ID")}
+                            </p>
+                            {isPaid && p.registration_number && (
+                              <p className="font-mono text-[10px] font-bold text-emerald-800">
                                 {p.registration_number}
-                              </div>
+                              </p>
                             )}
                           </div>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">
-                            <Clock className="h-3.5 w-3.5" /> BELUM BAYAR
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* TAMPILAN LAPTOP / PC (Table Scrollable) */}
+            <div className="hidden max-h-[520px] overflow-y-auto overflow-x-auto md:block">
+              <table className="w-full text-left text-sm">
+                <thead className="sticky top-0 z-10 border-b border-emerald-100 bg-emerald-50 text-xs font-bold uppercase tracking-wider text-emerald-900">
+                  <tr>
+                    <th className="w-12 px-4 py-3.5 text-center">Pilih</th>
+                    <th className="px-4 py-3.5">Golongan</th>
+                    <th className="px-4 py-3.5">Nama Atlet / Pasangan</th>
+                    <th className="px-4 py-3.5">Klub & Kota</th>
+                    <th className="px-4 py-3.5">Biaya</th>
+                    <th className="px-4 py-3.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {filtered.map((p) => {
+                    const isPaid = p.payment_status === "PAID";
+                    const isChecked = selectedIds.includes(p.id);
+
+                    return (
+                      <tr
+                        key={p.id}
+                        onClick={() => !isPaid && toggleSelect(p.id)}
+                        className={`transition ${
+                          isPaid
+                            ? "bg-emerald-50/25"
+                            : isChecked
+                            ? "cursor-pointer bg-yellow-50/70"
+                            : "cursor-pointer hover:bg-slate-50"
+                        }`}
+                      >
+                        <td className="px-4 py-3.5 text-center">
+                          <input
+                            type="checkbox"
+                            disabled={isPaid}
+                            checked={isChecked}
+                            onChange={() => toggleSelect(p.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="h-4 w-4 rounded border-slate-300 accent-emerald-600 disabled:opacity-40"
+                          />
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span className="inline-block rounded-lg bg-emerald-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-emerald-800">
+                            {p.event_code}
                           </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {p.category_type}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="font-bold text-slate-900">
+                            {p.nama_depan} {p.nama_belakang}
+                          </div>
+                          <div className="font-mono text-[11px] text-slate-500">
+                            ID PBSI: {p.id_pbsi}
+                          </div>
+                          {p.partner_nama_depan && (
+                            <div className="mt-1 border-t border-dashed border-slate-200 pt-1">
+                              <div className="font-bold text-slate-800">
+                                & {p.partner_nama_depan} {p.partner_nama_belakang}
+                              </div>
+                              <div className="font-mono text-[11px] text-slate-500">
+                                ID PBSI: {p.partner_id_pbsi}
+                              </div>
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="font-semibold text-slate-800">{p.klub || "-"}</div>
+                          <div className="text-xs text-slate-500">{p.kota_kab || "-"}</div>
+                        </td>
+                        <td className="px-4 py-3.5 font-extrabold text-slate-900">
+                          Rp {Number(p.amount).toLocaleString("id-ID")}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {isPaid ? (
+                            <div>
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
+                                <CheckCircle2 className="h-3.5 w-3.5" /> LUNAS
+                              </span>
+                              {p.registration_number && (
+                                <div className="mt-1 font-mono text-[11px] font-bold text-emerald-800">
+                                  {p.registration_number}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">
+                              <Clock className="h-3.5 w-3.5" /> BELUM BAYAR
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
-      {/* Floating Checkout Bar ala Shopee di Bawah Layar */}
+      {/* Floating Checkout Bar ala Shopee */}
       {selectedIds.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-emerald-200 bg-white/95 px-4 py-3.5 shadow-2xl backdrop-blur-md">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-slate-500">
-                Terpilih <span className="font-extrabold text-emerald-700">{selectedIds.length}</span> peserta/pasangan
+                Terpilih{" "}
+                <span className="font-extrabold text-emerald-700">
+                  {selectedIds.length}
+                </span>{" "}
+                peserta
               </p>
               <p className="text-lg font-black text-slate-900 md:text-xl">
                 Rp {totalAmount.toLocaleString("id-ID")}
@@ -372,7 +566,7 @@ export default function CheckoutBoard() {
               <button
                 type="button"
                 onClick={() => setSelectedIds([])}
-                className="rounded-full border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                className="rounded-full border border-slate-300 px-3.5 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
               >
                 Reset
               </button>
@@ -382,7 +576,7 @@ export default function CheckoutBoard() {
                   setErrorMsg("");
                   setShowModal(true);
                 }}
-                className="inline-flex items-center gap-2 rounded-full bg-yellow-400 px-6 py-2.5 text-sm font-extrabold text-emerald-950 shadow-md transition hover:bg-yellow-300"
+                className="inline-flex items-center gap-2 rounded-full bg-yellow-400 px-5 py-2.5 text-sm font-extrabold text-emerald-950 shadow-md transition hover:bg-yellow-300"
               >
                 <ShoppingCart className="h-4 w-4" />
                 Checkout ({selectedIds.length})
@@ -419,7 +613,9 @@ export default function CheckoutBoard() {
                 <span>{selectedIds.length} peserta/pasangan</span>
               </div>
               <div className="mt-1 flex items-center justify-between">
-                <span className="text-xs font-semibold text-emerald-800">Total Tagihan</span>
+                <span className="text-xs font-semibold text-emerald-800">
+                  Total Tagihan
+                </span>
                 <span className="text-xl font-black text-emerald-700">
                   Rp {totalAmount.toLocaleString("id-ID")}
                 </span>

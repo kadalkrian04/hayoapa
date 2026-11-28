@@ -1,5 +1,6 @@
 import Link from "next/link";
 import CheckoutBoard from "@/components/CheckoutBoard";
+import SponsorSection from "@/components/SponsorSection";
 import { Mail, MessageCircle, ShieldCheck, ArrowDown } from "lucide-react";
 
 export default function HomePage() {
@@ -10,7 +11,7 @@ export default function HomePage() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-24">
+    <div className="flex min-h-screen flex-col bg-slate-50">
       {/* Hero Section Gradien Hijau-Kuning PBSI */}
       <div className="relative overflow-hidden bg-gradient-to-b from-emerald-700 via-emerald-600 to-lime-500 pb-16 pt-6 text-white">
         <div className="pointer-events-none absolute -top-24 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-yellow-300/25 blur-3xl" />
@@ -73,8 +74,8 @@ export default function HomePage() {
           </h1>
 
           <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-emerald-50 md:text-base">
-            Cari nama atlet atau nama klub Anda di bawah, centang satu atau banyak
-            peserta sekaligus, lalu selesaikan pembayaran otomatis via Solosmartpay.
+            Pilih event kejuaraan, cari nama atlet atau klub Anda, centang satu
+            atau banyak peserta sekaligus, lalu bayar otomatis via Solosmartpay.
           </p>
 
           <div className="mt-6">
@@ -82,19 +83,31 @@ export default function HomePage() {
               href="#checkout"
               className="inline-flex items-center gap-2 rounded-full bg-yellow-400 px-6 py-3 text-sm font-extrabold text-emerald-950 shadow-lg transition hover:bg-yellow-300"
             >
-              Cari &amp; Bayar Peserta <ArrowDown className="h-4 w-4" />
+              Cari & Bayar Peserta <ArrowDown className="h-4 w-4" />
             </a>
           </div>
         </section>
       </div>
 
-      {/* Section Daftar Peserta & Checkout ala Shopee */}
-      <main id="checkout" className="mx-auto -mt-8 max-w-5xl px-4 pb-16 relative z-10">
-        <CheckoutBoard />
-      </main>
+      {/* Konten Utama */}
+      <div className="flex-1">
+        {/* Slot Banner Iklan Sponsor (Tampil jika Super Admin menambahkan banner) */}
+        <SponsorSection mode="BANNER" />
+
+        {/* Section Daftar Peserta & Checkout ala Shopee */}
+        <main id="checkout" className="relative z-10 mx-auto max-w-5xl px-4 py-8">
+          <CheckoutBoard />
+        </main>
+
+        {/* Slot Logo Partner Resmi */}
+        <SponsorSection mode="PARTNER" />
+      </div>
 
       {/* Footer Kontak Resmi PBSI Jatim */}
-      <footer id="kontak" className="border-t border-emerald-800 bg-emerald-950 text-emerald-100">
+      <footer
+        id="kontak"
+        className="border-t border-emerald-800 bg-emerald-950 text-emerald-100"
+      >
         <div className="mx-auto max-w-5xl px-4 py-12">
           <div className="grid gap-8 md:grid-cols-2 md:items-center">
             <div className="space-y-3">
@@ -114,8 +127,9 @@ export default function HomePage() {
                 </div>
               </div>
               <p className="max-w-md text-xs leading-relaxed text-emerald-200/80">
-                Ada kendala data atlet belum muncul atau status pembayaran belum
-                berubah? Hubungi panitia resmi kami melalui kontak di samping.
+                Ada kendala data atlet belum muncul, status pembayaran belum
+                berubah, atau berminat pasang iklan/sponsor? Hubungi panitia
+                resmi kami.
               </p>
             </div>
 

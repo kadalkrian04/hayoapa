@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
+import AdminSponsorPanel from "@/components/AdminSponsorPanel";
 import {
   Upload,
   FileSpreadsheet,
@@ -473,7 +474,6 @@ export default function AdminDashboardPage() {
     }
   };
 
-  // Loading cek session
   if (checkingAuth) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-emerald-700 via-emerald-600 to-lime-500">
@@ -482,7 +482,6 @@ export default function AdminDashboardPage() {
     );
   }
 
-  // Tampilan Login jika belum ada session 2 jam
   if (!currentUser) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-emerald-700 via-emerald-600 to-lime-500 px-4 py-10">
@@ -920,6 +919,9 @@ export default function AdminDashboardPage() {
             </div>
           </div>
         )}
+
+        {/* Bagian 4: Khusus Super Admin - Kelola Sponsor & Iklan */}
+        {currentUser.role === "SUPER_ADMIN" && <AdminSponsorPanel />}
       </main>
     </div>
   );
