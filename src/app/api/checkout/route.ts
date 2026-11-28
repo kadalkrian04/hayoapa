@@ -45,8 +45,17 @@ export async function POST(req: Request) {
       );
     }
 
+    // Ambil fee registrasi per orang dari pengaturan Super Admin
+    const feeRows = await sql`
+      SELECT service_fee_per_person FROM payment_settings WHERE id = 1 LIMIT 1
+    `;
+    const feePerPerson = Number(feeRows[0]?.service_fee_per_person || 0);
+
     const tournamentId = selected[0].tournament_id || null;
-    const totalAmount = selected.reduce((sum, p) => sum + Number(p.amount), 0);
+    const subtotalAmount = selected.reduce((sum, p) => sum + Number(p.amount), 0);
+    const totalFee = selected.length * feePerPerson;
+    const totalAmount = subtotalAmount + totalFee;
+
     const refId = `PBSI-${Date.now()}-${selected.length}P`.slice(0, 50);
     const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
 
@@ -58,9 +67,9 @@ export async function POST(req: Request) {
 
     const insertedOrder = await sql`
       INSERT INTO checkout_orders (
-        tournament_id, ref_id, buyer_name, buyer_phone, total_amount, item_count, payment_status, pay_url
+        tournament_id, ref_id, buyer_name, buyer_phone, total_amount, service_fee, item_count, payment_status, pay_url
       ) VALUES (
-        ${tournamentId}, ${refId}, ${buyer_name.trim()}, ${buyer_phone.trim()}, ${totalAmount}, ${selected.length}, 'PENDING', ${checkout.checkoutUrl}
+        ${tournamentId}, ${refId}, ${buyer_name.trim()}, ${buyer_phone.trim()}, ${totalAmount}, ${totalFee}, ${selected.length}, 'PENDING', ${checkout.checkoutUrl}
       )
       RETURNING id
     `;
@@ -77,6 +86,8 @@ export async function POST(req: Request) {
     return NextResponse.json({
       message: "Checkout berhasil dibuat.",
       ref_id: refId,
+      subtotal_amount: subtotalAmount,
+      service_fee: totalFee,
       total_amount: totalAmount,
       checkout_url: checkout.checkoutUrl,
     });

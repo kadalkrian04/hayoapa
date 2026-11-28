@@ -51,6 +51,7 @@ export default function CheckoutBoard() {
   const [activeTournamentId, setActiveTournamentId] = useState<number | null>(null);
 
   const [participants, setParticipants] = useState<Participant[]>([]);
+  const [feePerPerson, setFeePerPerson] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -69,7 +70,6 @@ export default function CheckoutBoard() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
-  // 1. Muat daftar event aktif
   useEffect(() => {
     fetch("/api/tournaments", { cache: "no-store" })
       .then((res) => res.json())
@@ -85,7 +85,6 @@ export default function CheckoutBoard() {
       .catch(() => setLoading(false));
   }, []);
 
-  // 2. Muat peserta sesuai event yang dipilih
   const fetchParticipants = async (tournamentId: number, isManual = false) => {
     if (isManual) setRefreshing(true);
     else setLoading(true);
@@ -95,6 +94,7 @@ export default function CheckoutBoard() {
       });
       const data = await res.json();
       setParticipants(data.participants || []);
+      setFeePerPerson(Number(data.service_fee_per_person || 0));
     } catch {
       setErrorMsg("Gagal memuat data peserta.");
     } finally {
@@ -167,10 +167,13 @@ export default function CheckoutBoard() {
     [participants, selectedIds]
   );
 
-  const totalAmount = useMemo(
+  const subtotalAmount = useMemo(
     () => selectedItems.reduce((sum, p) => sum + Number(p.amount), 0),
     [selectedItems]
   );
+
+  const totalServiceFee = selectedIds.length * feePerPerson;
+  const totalAmount = subtotalAmount + totalServiceFee;
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -231,7 +234,7 @@ export default function CheckoutBoard() {
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2">
-                    <span className="font-extrabold text-slate-900 line-clamp-1">
+                    <span className="line-clamp-1 font-extrabold text-slate-900">
                       {t.name}
                     </span>
                     <span
@@ -324,6 +327,11 @@ export default function CheckoutBoard() {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
           <p className="text-slate-600">
             Menampilkan <span className="font-bold text-slate-900">{filtered.length}</span> peserta. Centang peserta yang ingin dibayar.
+            {feePerPerson > 0 && (
+              <span className="ml-1 font-semibold text-emerald-700">
+                (Fee registrasi: Rp {feePerPerson.toLocaleString("id-ID")}/peserta)
+              </span>
+            )}
           </p>
           {unpaidInFiltered.length > 0 && (
             <button
@@ -381,7 +389,6 @@ export default function CheckoutBoard() {
                         className="mt-1 h-5 w-5 shrink-0 rounded border-slate-300 accent-emerald-600 disabled:opacity-40"
                       />
                       <div className="min-w-0 flex-1">
-                        {/* Baris Atas: Kode Golongan + Status */}
                         <div className="flex items-center justify-between gap-2">
                           <span className="inline-block rounded-lg bg-emerald-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-emerald-800">
                             {p.event_code} • {p.category_type}
@@ -397,7 +404,6 @@ export default function CheckoutBoard() {
                           )}
                         </div>
 
-                        {/* Nama Atlet & Pasangan */}
                         <div className="mt-2">
                           <p className="text-sm font-extrabold text-slate-900">
                             {p.nama_depan} {p.nama_belakang}
@@ -417,7 +423,6 @@ export default function CheckoutBoard() {
                           )}
                         </div>
 
-                        {/* Baris Bawah: Klub + Biaya */}
                         <div className="mt-2.5 flex items-end justify-between gap-2 border-t border-slate-100 pt-2">
                           <div className="min-w-0">
                             <p className="truncate text-xs font-bold text-slate-700">
@@ -557,6 +562,11 @@ export default function CheckoutBoard() {
                   {selectedIds.length}
                 </span>{" "}
                 peserta
+                {totalServiceFee > 0 && (
+                  <span className="ml-1 text-[11px] text-slate-400">
+                    (+ fee Rp {totalServiceFee.toLocaleString("id-ID")})
+                  </span>
+                )}
               </p>
               <p className="text-lg font-black text-slate-900 md:text-xl">
                 Rp {totalAmount.toLocaleString("id-ID")}
@@ -607,15 +617,21 @@ export default function CheckoutBoard() {
               </button>
             </div>
 
-            <div className="mt-4 rounded-2xl bg-emerald-50 p-4">
-              <div className="flex items-center justify-between text-xs font-semibold text-emerald-800">
-                <span>Total Peserta Dipilih</span>
-                <span>{selectedIds.length} peserta/pasangan</span>
+            <div className="mt-4 space-y-1.5 rounded-2xl bg-emerald-50 p-4 text-xs">
+              <div className="flex items-center justify-between font-semibold text-emerald-900">
+                <span>Subtotal ({selectedIds.length} peserta)</span>
+                <span>Rp {subtotalAmount.toLocaleString("id-ID")}</span>
               </div>
-              <div className="mt-1 flex items-center justify-between">
-                <span className="text-xs font-semibold text-emerald-800">
-                  Total Tagihan
-                </span>
+              {totalServiceFee > 0 && (
+                <div className="flex items-center justify-between font-semibold text-emerald-800">
+                  <span>
+                    Fee Registrasi (Rp {feePerPerson.toLocaleString("id-ID")} × {selectedIds.length})
+                  </span>
+                  <span>Rp {totalServiceFee.toLocaleString("id-ID")}</span>
+                </div>
+              )}
+              <div className="mt-2 flex items-center justify-between border-t border-emerald-200/80 pt-2">
+                <span className="font-bold text-emerald-950">Total Tagihan</span>
                 <span className="text-xl font-black text-emerald-700">
                   Rp {totalAmount.toLocaleString("id-ID")}
                 </span>

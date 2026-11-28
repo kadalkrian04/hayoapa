@@ -8,6 +8,11 @@ export async function GET(req: Request) {
     const tournamentIdParam = searchParams.get("tournament_id");
     const tournamentId = tournamentIdParam ? Number(tournamentIdParam) : null;
 
+    const feeRows = await sql`
+      SELECT service_fee_per_person FROM payment_settings WHERE id = 1 LIMIT 1
+    `;
+    const serviceFeePerPerson = Number(feeRows[0]?.service_fee_per_person || 0);
+
     const participants = tournamentId
       ? await sql`
           SELECT
@@ -63,7 +68,10 @@ export async function GET(req: Request) {
           ORDER BY p.payment_status ASC, p.klub ASC, p.nama_depan ASC
         `;
 
-    return NextResponse.json({ participants });
+    return NextResponse.json({
+      participants,
+      service_fee_per_person: serviceFeePerPerson,
+    });
   } catch (err) {
     console.error("Participants GET Error:", err);
     return NextResponse.json(

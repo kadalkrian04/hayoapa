@@ -11,7 +11,7 @@ export async function GET() {
 
   try {
     const rows = await sql`
-      SELECT id, provider, base_url, merchant_code, api_key, webhook_secret, is_sandbox, updated_at
+      SELECT id, provider, base_url, merchant_code, api_key, webhook_secret, is_sandbox, service_fee_per_person, updated_at
       FROM payment_settings
       WHERE id = 1
       LIMIT 1
@@ -24,6 +24,7 @@ export async function GET() {
         api_key: "",
         webhook_secret: "",
         is_sandbox: true,
+        service_fee_per_person: 0,
       },
     });
   } catch (err) {
@@ -39,14 +40,21 @@ export async function PUT(req: Request) {
   }
 
   try {
-    const { base_url, merchant_code, api_key, webhook_secret, is_sandbox } =
-      (await req.json()) as {
-        base_url: string;
-        merchant_code?: string;
-        api_key: string;
-        webhook_secret?: string;
-        is_sandbox?: boolean;
-      };
+    const {
+      base_url,
+      merchant_code,
+      api_key,
+      webhook_secret,
+      is_sandbox,
+      service_fee_per_person,
+    } = (await req.json()) as {
+      base_url: string;
+      merchant_code?: string;
+      api_key: string;
+      webhook_secret?: string;
+      is_sandbox?: boolean;
+      service_fee_per_person?: number;
+    };
 
     if (!base_url?.trim() || !api_key?.trim()) {
       return NextResponse.json(
@@ -55,8 +63,12 @@ export async function PUT(req: Request) {
       );
     }
 
+    const cleanFee = Math.max(0, Math.round(Number(service_fee_per_person || 0)));
+
     await sql`
-      INSERT INTO payment_settings (id, provider, base_url, merchant_code, api_key, webhook_secret, is_sandbox, updated_at)
+      INSERT INTO payment_settings (
+        id, provider, base_url, merchant_code, api_key, webhook_secret, is_sandbox, service_fee_per_person, updated_at
+      )
       VALUES (
         1,
         'SOLOSMARTPAY',
@@ -65,6 +77,7 @@ export async function PUT(req: Request) {
         ${api_key.trim()},
         ${(webhook_secret || "").trim()},
         ${Boolean(is_sandbox)},
+        ${cleanFee},
         CURRENT_TIMESTAMP
       )
       ON CONFLICT (id) DO UPDATE SET
@@ -73,10 +86,14 @@ export async function PUT(req: Request) {
         api_key = EXCLUDED.api_key,
         webhook_secret = EXCLUDED.webhook_secret,
         is_sandbox = EXCLUDED.is_sandbox,
+        service_fee_per_person = EXCLUDED.service_fee_per_person,
         updated_at = CURRENT_TIMESTAMP
     `;
 
-    return NextResponse.json({ ok: true, message: "Pengaturan Solosmartpay berhasil disimpan." });
+    return NextResponse.json({
+      ok: true,
+      message: "Pengaturan Solosmartpay & Fee Registrasi berhasil disimpan.",
+    });
   } catch (err) {
     console.error("Payment Settings PUT Error:", err);
     return NextResponse.json({ error: "Gagal menyimpan pengaturan." }, { status: 500 });

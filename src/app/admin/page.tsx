@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
 import AdminFinancePanel from "@/components/AdminFinancePanel";
+import AdminPricingPanel from "@/components/AdminPricingPanel";
 import AdminSponsorPanel from "@/components/AdminSponsorPanel";
 import AdminPaymentSettingsPanel from "@/components/AdminPaymentSettingsPanel";
 import {
@@ -22,7 +23,21 @@ import {
   ShieldCheck,
   UserPlus,
   Trash2,
+  Wallet,
+  Trophy,
+  Tag,
+  Megaphone,
+  CreditCard,
 } from "lucide-react";
+
+type AdminTab =
+  | "FINANCE"
+  | "EVENTS"
+  | "PRICING"
+  | "UPLOAD"
+  | "USERS"
+  | "SPONSORS"
+  | "PAYMENT";
 
 interface AdminUser {
   id: number;
@@ -78,7 +93,8 @@ function getCol(row: Record<string, unknown>, targetKey: string): string {
 }
 
 export default function AdminDashboardPage() {
-  // Auth State
+  const [activeTab, setActiveTab] = useState<AdminTab>("FINANCE");
+
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [currentUser, setCurrentUser] = useState<AdminUser | null>(null);
   const [loginUsername, setLoginUsername] = useState("");
@@ -86,7 +102,6 @@ export default function AdminDashboardPage() {
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
-  // Tournaments State
   const [tournaments, setTournaments] = useState<Tournament[]>([]);
   const [selectedTournamentId, setSelectedTournamentId] = useState<string>("");
   const [newName, setNewName] = useState("");
@@ -94,14 +109,12 @@ export default function AdminDashboardPage() {
   const [newLocation, setNewLocation] = useState("");
   const [creatingEvent, setCreatingEvent] = useState(false);
 
-  // Upload Excel State
   const [fileName, setFileName] = useState("");
   const [batches, setBatches] = useState<SheetBatch[]>([]);
   const [uploading, setUploading] = useState(false);
   const [globalError, setGlobalError] = useState("");
   const [globalSuccess, setGlobalSuccess] = useState("");
 
-  // Super Admin: Kelola Akun Admin
   const [adminList, setAdminList] = useState<AdminUser[]>([]);
   const [newAdminUser, setNewAdminUser] = useState("");
   const [newAdminPass, setNewAdminPass] = useState("");
@@ -172,6 +185,7 @@ export default function AdminDashboardPage() {
       } else {
         setLoginUsername("");
         setLoginPassword("");
+        setActiveTab("FINANCE");
         await checkSession();
       }
     } catch {
@@ -186,6 +200,7 @@ export default function AdminDashboardPage() {
     setCurrentUser(null);
     setBatches([]);
     setFileName("");
+    setActiveTab("FINANCE");
   };
 
   const handleCreateTournament = async (e: React.FormEvent) => {
@@ -562,12 +577,44 @@ export default function AdminDashboardPage() {
   }
 
   const totalPreviewRows = batches.reduce((acc, b) => acc + b.rows.length, 0);
+  const isSuperAdmin = currentUser.role === "SUPER_ADMIN";
+
+  const navItems: {
+    id: AdminTab;
+    label: string;
+    icon: React.ReactNode;
+    superOnly?: boolean;
+  }[] = [
+    { id: "FINANCE", label: "Laporan Keuangan", icon: <Wallet className="h-4 w-4" /> },
+    { id: "EVENTS", label: "Kelola Event", icon: <Trophy className="h-4 w-4" /> },
+    { id: "PRICING", label: "Harga Golongan", icon: <Tag className="h-4 w-4" /> },
+    { id: "UPLOAD", label: "Upload Excel", icon: <FileSpreadsheet className="h-4 w-4" /> },
+    {
+      id: "USERS",
+      label: "Admin Panitia",
+      icon: <ShieldCheck className="h-4 w-4" />,
+      superOnly: true,
+    },
+    {
+      id: "SPONSORS",
+      label: "Sponsor & Iklan",
+      icon: <Megaphone className="h-4 w-4" />,
+      superOnly: true,
+    },
+    {
+      id: "PAYMENT",
+      label: "Solosmartpay",
+      icon: <CreditCard className="h-4 w-4" />,
+      superOnly: true,
+    },
+  ];
+
+  const visibleNavItems = navItems.filter((item) => !item.superOnly || isSuperAdmin);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-emerald-700 via-emerald-600 to-lime-500 px-4 pb-16 pt-6">
-      {/* Floating Pill Navbar */}
-      <header className="mx-auto max-w-5xl">
-        <nav className="flex flex-wrap items-center justify-between gap-2 rounded-full border border-white/15 bg-emerald-950/85 px-3 py-2 shadow-xl backdrop-blur-md">
+    <div className="min-h-screen bg-gradient-to-b from-emerald-700 via-emerald-600 to-lime-500 px-4 pb-16 pt-5">
+      <header className="sticky top-3 z-30 mx-auto max-w-5xl space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-full border border-white/15 bg-emerald-950/90 px-3 py-2 shadow-xl backdrop-blur-md">
           <Link href="/" className="flex items-center gap-2.5 pl-2">
             <img
               src="/logo-pbsi.png"
@@ -577,7 +624,7 @@ export default function AdminDashboardPage() {
             <div className="leading-tight">
               <span className="block text-sm font-bold text-white">Admin PBSI</span>
               <span className="text-[10px] font-semibold text-yellow-300">
-                {currentUser.username} ({currentUser.role === "SUPER_ADMIN" ? "Super Admin" : "Admin"})
+                {currentUser.username} ({isSuperAdmin ? "Super Admin" : "Admin"})
               </span>
             </div>
           </Link>
@@ -596,10 +643,35 @@ export default function AdminDashboardPage() {
               <LogOut className="h-3.5 w-3.5" /> Logout
             </button>
           </div>
+        </div>
+
+        <nav className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/25 bg-white/95 p-1.5 shadow-lg backdrop-blur-md">
+          {visibleNavItems.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setGlobalError("");
+                  setGlobalSuccess("");
+                }}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition ${
+                  isActive
+                    ? "bg-emerald-600 text-white shadow-sm"
+                    : "text-slate-600 hover:bg-emerald-50 hover:text-emerald-800"
+                }`}
+              >
+                {item.icon}
+                {item.label}
+              </button>
+            );
+          })}
         </nav>
       </header>
 
-      <main className="mx-auto mt-8 max-w-5xl space-y-6">
+      <main className="mx-auto mt-6 max-w-5xl space-y-5">
         {globalError && (
           <div className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700 shadow-sm">
             <AlertCircle className="h-4 w-4 shrink-0" />
@@ -614,236 +686,238 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* Bagian 1: Kelola Event / Kejuaraan */}
-        <div className="rounded-3xl border border-white/30 bg-white p-6 shadow-xl">
-          <h2 className="text-lg font-extrabold text-slate-900">
-            1. Kelola Event / Kejuaraan
-          </h2>
-          <p className="text-xs text-slate-500">
-            Buat beberapa event sekaligus bila jadwal berdekatan. Event berstatus Aktif akan tampil di halaman utama.
-          </p>
+        {activeTab === "FINANCE" && <AdminFinancePanel tournaments={tournaments} />}
 
-          <form onSubmit={handleCreateTournament} className="mt-4 grid gap-3 md:grid-cols-12">
-            <input
-              type="text"
-              required
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Nama Kejuaraan (cth: Surabaya Open 2026)"
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-5"
-            />
-            <input
-              type="text"
-              value={newDate}
-              onChange={(e) => setNewDate(e.target.value)}
-              placeholder="Tanggal (cth: 12-16 Des 2026)"
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-3"
-            />
-            <input
-              type="text"
-              value={newLocation}
-              onChange={(e) => setNewLocation(e.target.value)}
-              placeholder="Lokasi (cth: GOR Sudirman)"
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-2"
-            />
-            <button
-              type="submit"
-              disabled={creatingEvent}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60 md:col-span-2"
-            >
-              {creatingEvent ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-              Tambah
-            </button>
-          </form>
+        {activeTab === "EVENTS" && (
+          <div className="rounded-3xl border border-white/30 bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Kelola Event / Kejuaraan
+            </h2>
+            <p className="text-xs text-slate-500">
+              Buat beberapa event sekaligus bila jadwal berdekatan. Event berstatus Aktif akan tampil di halaman utama.
+            </p>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            {tournaments.map((t) => (
-              <div
-                key={t.id}
-                className={`flex items-center justify-between gap-3 rounded-2xl border p-4 ${
-                  t.is_active
-                    ? "border-emerald-200 bg-emerald-50/40"
-                    : "border-slate-200 bg-slate-50 opacity-70"
-                }`}
+            <form onSubmit={handleCreateTournament} className="mt-4 grid gap-3 md:grid-cols-12">
+              <input
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Nama Kejuaraan (cth: Surabaya Open 2026)"
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-5"
+              />
+              <input
+                type="text"
+                value={newDate}
+                onChange={(e) => setNewDate(e.target.value)}
+                placeholder="Tanggal (cth: 12-16 Des 2026)"
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-3"
+              />
+              <input
+                type="text"
+                value={newLocation}
+                onChange={(e) => setNewLocation(e.target.value)}
+                placeholder="Lokasi (cth: GOR Sudirman)"
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-2"
+              />
+              <button
+                type="submit"
+                disabled={creatingEvent}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60 md:col-span-2"
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
-                        t.is_active ? "bg-emerald-600 text-white" : "bg-slate-400 text-white"
-                      }`}
-                    >
-                      {t.is_active ? "Aktif" : "Arsip"}
-                    </span>
-                    <span className="text-xs font-bold text-emerald-800">
-                      {t.paid_participants}/{t.total_participants} Lunas
-                    </span>
-                  </div>
-                  <h3 className="mt-1 truncate font-bold text-slate-900">{t.name}</h3>
-                  <div className="mt-0.5 flex flex-wrap gap-3 text-[11px] text-slate-500">
-                    {t.event_date && (
-                      <span className="inline-flex items-center gap-1">
-                        <Calendar className="h-3 w-3" /> {t.event_date}
-                      </span>
-                    )}
-                    {t.location && (
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3 w-3" /> {t.location}
-                      </span>
-                    )}
-                  </div>
-                </div>
+                {creatingEvent ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                Tambah
+              </button>
+            </form>
 
-                <button
-                  type="button"
-                  onClick={() => handleToggleActive(t)}
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              {tournaments.map((t) => (
+                <div
+                  key={t.id}
+                  className={`flex items-center justify-between gap-3 rounded-2xl border p-4 ${
                     t.is_active
-                      ? "bg-slate-200 text-slate-700 hover:bg-slate-300"
-                      : "bg-emerald-600 text-white hover:bg-emerald-700"
+                      ? "border-emerald-200 bg-emerald-50/40"
+                      : "border-slate-200 bg-slate-50 opacity-70"
                   }`}
                 >
-                  <Power className="h-3.5 w-3.5" />
-                  {t.is_active ? "Arsipkan" : "Aktifkan"}
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                          t.is_active ? "bg-emerald-600 text-white" : "bg-slate-400 text-white"
+                        }`}
+                      >
+                        {t.is_active ? "Aktif" : "Arsip"}
+                      </span>
+                      <span className="text-xs font-bold text-emerald-800">
+                        {t.paid_participants}/{t.total_participants} Lunas
+                      </span>
+                    </div>
+                    <h3 className="mt-1 truncate font-bold text-slate-900">{t.name}</h3>
+                    <div className="mt-0.5 flex flex-wrap gap-3 text-[11px] text-slate-500">
+                      {t.event_date && (
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="h-3 w-3" /> {t.event_date}
+                        </span>
+                      )}
+                      {t.location && (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="h-3 w-3" /> {t.location}
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-        {/* Bagian 2: Upload Excel Peserta ke Event Terpilih */}
-        <div className="rounded-3xl border border-white/30 bg-white p-6 shadow-xl">
-          <h2 className="text-lg font-extrabold text-slate-900">
-            2. Upload Excel Peserta (SI PBSI)
-          </h2>
-          <p className="text-xs text-slate-500">
-            Pilih event tujuan, lalu upload 1 file Excel (.xls / .xlsx). Semua sheet golongan otomatis diproses.
-          </p>
-
-          <div className="mt-4">
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-emerald-900">
-              Pilih Event Tujuan *
-            </label>
-            <select
-              value={selectedTournamentId}
-              onChange={(e) => setSelectedTournamentId(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-base font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none"
-            >
-              {tournaments.length === 0 && <option value="">Belum ada event</option>}
-              {tournaments.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} {t.is_active ? "(Aktif)" : "(Arsip)"}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="mt-4">
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 px-4 py-8 text-center transition hover:bg-emerald-50">
-              <FileSpreadsheet className="h-10 w-10 text-emerald-600" />
-              <span className="mt-3 text-sm font-bold text-emerald-950">
-                {fileName ? `File terpilih: ${fileName}` : "Klik untuk pilih file Excel (.xls / .xlsx)"}
-              </span>
-              <span className="mt-1 text-xs text-slate-500">
-                Contoh: pendaftaran_pemain_kejuaraan.xls
-              </span>
-              <input
-                type="file"
-                accept=".xls,.xlsx,.csv"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-            </label>
-          </div>
-
-          {batches.length > 0 && (
-            <div className="mt-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                <div>
-                  <p className="text-sm font-bold text-slate-900">
-                    Terdeteksi {batches.length} Sheet Golongan
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Total {totalPreviewRows} peserta / pasangan siap disimpan
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleActive(t)}
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                      t.is_active
+                        ? "bg-slate-200 text-slate-700 hover:bg-slate-300"
+                        : "bg-emerald-600 text-white hover:bg-emerald-700"
+                    }`}
+                  >
+                    <Power className="h-3.5 w-3.5" />
+                    {t.is_active ? "Arsipkan" : "Aktifkan"}
+                  </button>
                 </div>
-                <button
-                  onClick={handleUploadAll}
-                  disabled={uploading}
-                  className="inline-flex items-center gap-2 rounded-full bg-yellow-400 px-6 py-2.5 text-sm font-extrabold text-emerald-950 shadow-sm transition hover:bg-yellow-300 disabled:opacity-60"
-                >
-                  {uploading ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Upload className="h-4 w-4" />
-                  )}
-                  {uploading ? "Sedang Mengupload..." : "Upload Semua ke Event Ini"}
-                </button>
-              </div>
-
-              <div className="max-h-[340px] overflow-y-auto rounded-2xl border border-slate-200">
-                <table className="w-full text-left text-sm">
-                  <thead className="sticky top-0 bg-emerald-50 text-xs font-bold uppercase text-emerald-900">
-                    <tr>
-                      <th className="px-4 py-3">Nama Sheet</th>
-                      <th className="px-4 py-3">Kode</th>
-                      <th className="px-4 py-3">Tipe</th>
-                      <th className="px-4 py-3">Jumlah</th>
-                      <th className="px-4 py-3">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 bg-white">
-                    {batches.map((b) => (
-                      <tr key={b.sheetName}>
-                        <td className="px-4 py-2.5 font-medium text-slate-800">{b.sheetName}</td>
-                        <td className="px-4 py-2.5 font-mono text-xs font-bold text-emerald-700">
-                          {b.eventCode}
-                        </td>
-                        <td className="px-4 py-2.5 text-xs">
-                          {b.isGanda ? "Ganda (Pasangan)" : "Tunggal"}
-                        </td>
-                        <td className="px-4 py-2.5 font-bold text-slate-900">{b.rows.length}</td>
-                        <td className="px-4 py-2.5 text-xs font-semibold">
-                          {b.status === "pending" && <span className="text-slate-400">Siap upload</span>}
-                          {b.status === "uploading" && (
-                            <span className="inline-flex items-center gap-1 text-blue-600">
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" /> {b.message}
-                            </span>
-                          )}
-                          {b.status === "done" && (
-                            <span className="inline-flex items-center gap-1 text-emerald-600">
-                              <CheckCircle2 className="h-3.5 w-3.5" /> {b.message}
-                            </span>
-                          )}
-                          {b.status === "error" && (
-                            <span className="inline-flex items-center gap-1 text-red-600">
-                              <AlertCircle className="h-3.5 w-3.5" /> {b.message}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              ))}
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* Bagian 3: Laporan Keuangan Detail & Export Excel (Admin & Super Admin) */}
-        <AdminFinancePanel tournaments={tournaments} />
+        {activeTab === "PRICING" && <AdminPricingPanel />}
 
-        {/* Bagian 4: Khusus Super Admin - Kelola Akun Admin Panitia */}
-        {currentUser.role === "SUPER_ADMIN" && (
+        {activeTab === "UPLOAD" && (
+          <div className="rounded-3xl border border-white/30 bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Upload Excel Peserta (SI PBSI)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Pilih event tujuan, lalu upload 1 file Excel (.xls / .xlsx). Semua sheet golongan otomatis diproses.
+            </p>
+
+            <div className="mt-4">
+              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-emerald-900">
+                Pilih Event Tujuan *
+              </label>
+              <select
+                value={selectedTournamentId}
+                onChange={(e) => setSelectedTournamentId(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-base font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none"
+              >
+                {tournaments.length === 0 && <option value="">Belum ada event</option>}
+                {tournaments.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} {t.is_active ? "(Aktif)" : "(Arsip)"}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="mt-4">
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 px-4 py-8 text-center transition hover:bg-emerald-50">
+                <FileSpreadsheet className="h-10 w-10 text-emerald-600" />
+                <span className="mt-3 text-sm font-bold text-emerald-950">
+                  {fileName ? `File terpilih: ${fileName}` : "Klik untuk pilih file Excel (.xls / .xlsx)"}
+                </span>
+                <span className="mt-1 text-xs text-slate-500">
+                  Contoh: pendaftaran_pemain_kejuaraan.xls
+                </span>
+                <input
+                  type="file"
+                  accept=".xls,.xlsx,.csv"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {batches.length > 0 && (
+              <div className="mt-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">
+                      Terdeteksi {batches.length} Sheet Golongan
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Total {totalPreviewRows} peserta / pasangan siap disimpan
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleUploadAll}
+                    disabled={uploading}
+                    className="inline-flex items-center gap-2 rounded-full bg-yellow-400 px-6 py-2.5 text-sm font-extrabold text-emerald-950 shadow-sm transition hover:bg-yellow-300 disabled:opacity-60"
+                  >
+                    {uploading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4" />
+                    )}
+                    {uploading ? "Sedang Mengupload..." : "Upload Semua ke Event Ini"}
+                  </button>
+                </div>
+
+                <div className="max-h-[340px] overflow-y-auto rounded-2xl border border-slate-200">
+                  <table className="w-full text-left text-sm">
+                    <thead className="sticky top-0 bg-emerald-50 text-xs font-bold uppercase text-emerald-900">
+                      <tr>
+                        <th className="px-4 py-3">Nama Sheet</th>
+                        <th className="px-4 py-3">Kode</th>
+                        <th className="px-4 py-3">Tipe</th>
+                        <th className="px-4 py-3">Jumlah</th>
+                        <th className="px-4 py-3">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {batches.map((b) => (
+                        <tr key={b.sheetName}>
+                          <td className="px-4 py-2.5 font-medium text-slate-800">{b.sheetName}</td>
+                          <td className="px-4 py-2.5 font-mono text-xs font-bold text-emerald-700">
+                            {b.eventCode}
+                          </td>
+                          <td className="px-4 py-2.5 text-xs">
+                            {b.isGanda ? "Ganda (Pasangan)" : "Tunggal"}
+                          </td>
+                          <td className="px-4 py-2.5 font-bold text-slate-900">{b.rows.length}</td>
+                          <td className="px-4 py-2.5 text-xs font-semibold">
+                            {b.status === "pending" && <span className="text-slate-400">Siap upload</span>}
+                            {b.status === "uploading" && (
+                              <span className="inline-flex items-center gap-1 text-blue-600">
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" /> {b.message}
+                              </span>
+                            )}
+                            {b.status === "done" && (
+                              <span className="inline-flex items-center gap-1 text-emerald-600">
+                                <CheckCircle2 className="h-3.5 w-3.5" /> {b.message}
+                              </span>
+                            )}
+                            {b.status === "error" && (
+                              <span className="inline-flex items-center gap-1 text-red-600">
+                                <AlertCircle className="h-3.5 w-3.5" /> {b.message}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === "USERS" && isSuperAdmin && (
           <div className="rounded-3xl border border-yellow-300/60 bg-white p-6 shadow-xl">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-emerald-700" />
               <h2 className="text-lg font-extrabold text-slate-900">
-                4. Kelola Akun Admin Panitia (Khusus Super Admin)
+                Kelola Akun Admin Panitia (Khusus Super Admin)
               </h2>
             </div>
             <p className="text-xs text-slate-500">
-              Tambahkan akun panitia untuk membantu kelola event, upload Excel, & lihat laporan keuangan.
+              Tambahkan akun panitia untuk membantu kelola event, harga, upload Excel, & laporan keuangan.
             </p>
 
             <form onSubmit={handleCreateAdmin} className="mt-4 grid gap-3 md:grid-cols-12">
@@ -925,11 +999,9 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* Bagian 5: Khusus Super Admin - Kelola Sponsor & Iklan */}
-        {currentUser.role === "SUPER_ADMIN" && <AdminSponsorPanel />}
+        {activeTab === "SPONSORS" && isSuperAdmin && <AdminSponsorPanel />}
 
-        {/* Bagian 6: Khusus Super Admin - Pengaturan API Solosmartpay */}
-        {currentUser.role === "SUPER_ADMIN" && <AdminPaymentSettingsPanel />}
+        {activeTab === "PAYMENT" && isSuperAdmin && <AdminPaymentSettingsPanel />}
       </main>
     </div>
   );

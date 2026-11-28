@@ -8,6 +8,7 @@ export default function AdminPaymentSettingsPanel() {
   const [merchantCode, setMerchantCode] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
+  const [serviceFeePerPerson, setServiceFeePerPerson] = useState("0");
   const [isSandbox, setIsSandbox] = useState(true);
 
   const [loading, setLoading] = useState(true);
@@ -30,6 +31,7 @@ export default function AdminPaymentSettingsPanel() {
           setMerchantCode(data.settings.merchant_code || "");
           setApiKey(data.settings.api_key || "");
           setWebhookSecret(data.settings.webhook_secret || "");
+          setServiceFeePerPerson(String(data.settings.service_fee_per_person ?? 0));
           setIsSandbox(Boolean(data.settings.is_sandbox));
         }
       })
@@ -50,6 +52,7 @@ export default function AdminPaymentSettingsPanel() {
           merchant_code: merchantCode,
           api_key: apiKey,
           webhook_secret: webhookSecret,
+          service_fee_per_person: Math.max(0, Math.round(Number(serviceFeePerPerson || 0))),
           is_sandbox: isSandbox,
         }),
       });
@@ -57,7 +60,7 @@ export default function AdminPaymentSettingsPanel() {
       if (!res.ok) {
         setErr(data.error || "Gagal menyimpan pengaturan.");
       } else {
-        setMsg("Pengaturan API Solosmartpay berhasil disimpan.");
+        setMsg("Pengaturan Solosmartpay & Fee Registrasi berhasil disimpan.");
       }
     } catch {
       setErr("Gangguan koneksi.");
@@ -77,11 +80,11 @@ export default function AdminPaymentSettingsPanel() {
       <div className="flex items-center gap-2">
         <CreditCard className="h-5 w-5 text-emerald-700" />
         <h2 className="text-lg font-extrabold text-slate-900">
-          5. Pengaturan API Solosmartpay (Khusus Super Admin)
+          Pengaturan API Solosmartpay & Fee per Orang (Khusus Super Admin)
         </h2>
       </div>
       <p className="text-xs text-slate-500">
-        Atur kredensial Payment Gateway Solosmartpay langsung dari sini.
+        Atur kredensial Solosmartpay dan biaya fee registrasi per peserta/pasangan yang di-checkout.
       </p>
 
       {/* Info URL Webhook */}
@@ -90,7 +93,7 @@ export default function AdminPaymentSettingsPanel() {
           URL Webhook / Callback (Tempel di Dashboard Solosmartpay)
         </p>
         <div className="mt-1.5 flex items-center justify-between gap-2">
-          <code className="truncate rounded-lg bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 border border-emerald-200 flex-1">
+          <code className="flex-1 truncate rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800">
             {webhookUrl}
           </code>
           <button
@@ -161,6 +164,21 @@ export default function AdminPaymentSettingsPanel() {
           </div>
 
           <div>
+            <label className="mb-1 block text-xs font-bold text-slate-700">
+              Biaya Fee Registrasi per Orang (Rp)
+            </label>
+            <input
+              type="number"
+              min={0}
+              step={500}
+              value={serviceFeePerPerson}
+              onChange={(e) => setServiceFeePerPerson(e.target.value)}
+              placeholder="Contoh: 2500 (0 jika gratis)"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold text-slate-900 focus:border-emerald-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="md:col-span-2">
             <label className="mb-1 block text-xs font-bold text-slate-700">
               Webhook Secret / Callback Token
             </label>
