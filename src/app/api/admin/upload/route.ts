@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { getAdminSession } from "@/lib/admin-auth";
 
 interface ParsedParticipant {
   unique_key: string;
@@ -20,18 +21,20 @@ interface ParsedParticipant {
 }
 
 export async function POST(req: Request) {
+  const session = await getAdminSession();
+  if (!session) {
+    return NextResponse.json(
+      { error: "Sesi login habis (2 jam). Silakan login ulang." },
+      { status: 401 }
+    );
+  }
+
   try {
-    const { admin_password, tournament_id, event_code, rows } = (await req.json()) as {
-      admin_password: string;
+    const { tournament_id, event_code, rows } = (await req.json()) as {
       tournament_id: number;
       event_code: string;
       rows: ParsedParticipant[];
     };
-
-    const expectedPass = process.env.ADMIN_PASSWORD || "adminpbsijatim2026";
-    if (admin_password !== expectedPass) {
-      return NextResponse.json({ error: "Password Admin salah." }, { status: 401 });
-    }
 
     if (!tournament_id || !event_code || !Array.isArray(rows) || rows.length === 0) {
       return NextResponse.json(

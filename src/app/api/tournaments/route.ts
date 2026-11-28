@@ -1,5 +1,6 @@
 import { NextResponse, connection } from "next/server";
 import { sql } from "@/lib/db";
+import { getAdminSession } from "@/lib/admin-auth";
 
 // GET: Ambil daftar event (publik: hanya yang aktif, admin: ?all=true)
 export async function GET(req: Request) {
@@ -7,6 +8,13 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const showAll = searchParams.get("all") === "true";
+
+    if (showAll) {
+      const session = await getAdminSession();
+      if (!session) {
+        return NextResponse.json({ error: "Sesi habis, silakan login ulang." }, { status: 401 });
+      }
+    }
 
     const tournaments = showAll
       ? await sql`
@@ -31,20 +39,19 @@ export async function GET(req: Request) {
   }
 }
 
-// POST: Buat event baru (khusus Admin)
+// POST: Buat event baru (khusus Admin/Super Admin yang sudah login)
 export async function POST(req: Request) {
+  const session = await getAdminSession();
+  if (!session) {
+    return NextResponse.json({ error: "Sesi login habis. Silakan login ulang." }, { status: 401 });
+  }
+
   try {
-    const { admin_password, name, event_date, location } = (await req.json()) as {
-      admin_password: string;
+    const { name, event_date, location } = (await req.json()) as {
       name: string;
       event_date?: string;
       location?: string;
     };
-
-    const expectedPass = process.env.ADMIN_PASSWORD || "adminpbsijatim2026";
-    if (admin_password !== expectedPass) {
-      return NextResponse.json({ error: "Password Admin salah." }, { status: 401 });
-    }
 
     if (!name?.trim()) {
       return NextResponse.json({ error: "Nama event wajib diisi." }, { status: 400 });
@@ -63,19 +70,18 @@ export async function POST(req: Request) {
   }
 }
 
-// PATCH: Ubah status Aktif / Arsip event (khusus Admin)
+// PATCH: Ubah status Aktif / Arsip event
 export async function PATCH(req: Request) {
+  const session = await getAdminSession();
+  if (!session) {
+    return NextResponse.json({ error: "Sesi login habis. Silakan login ulang." }, { status: 401 });
+  }
+
   try {
-    const { admin_password, id, is_active } = (await req.json()) as {
-      admin_password: string;
+    const { id, is_active } = (await req.json()) as {
       id: number;
       is_active: boolean;
     };
-
-    const expectedPass = process.env.ADMIN_PASSWORD || "adminpbsijatim2026";
-    if (admin_password !== expectedPass) {
-      return NextResponse.json({ error: "Password Admin salah." }, { status: 401 });
-    }
 
     if (!id) {
       return NextResponse.json({ error: "ID event tidak valid." }, { status: 400 });

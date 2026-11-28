@@ -15,7 +15,18 @@ import {
   Calendar,
   MapPin,
   Power,
+  LogOut,
+  ShieldCheck,
+  UserPlus,
+  Trash2,
 } from "lucide-react";
+
+interface AdminUser {
+  id: number;
+  username: string;
+  role: "SUPER_ADMIN" | "ADMIN";
+  created_at?: string;
+}
 
 interface Tournament {
   id: number;
@@ -63,66 +74,137 @@ function getCol(row: Record<string, unknown>, targetKey: string): string {
   return val !== undefined && val !== null ? String(val).trim() : "";
 }
 
-export default function AdminMultiEventPage() {
-  const [password, setPassword] = useState("");
+export default function AdminDashboardPage() {
+  // Auth State
+  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [currentUser, setCurrentUser] = useState<AdminUser | null>(null);
+  const [loginUsername, setLoginUsername] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  // Tournaments State
   const [tournaments, setTournaments] = useState<Tournament[]>([]);
   const [selectedTournamentId, setSelectedTournamentId] = useState<string>("");
-
-  // Form Buat Event Baru
   const [newName, setNewName] = useState("");
   const [newDate, setNewDate] = useState("");
   const [newLocation, setNewLocation] = useState("");
   const [creatingEvent, setCreatingEvent] = useState(false);
 
-  // State Upload Excel
+  // Upload Excel State
   const [fileName, setFileName] = useState("");
   const [batches, setBatches] = useState<SheetBatch[]>([]);
   const [uploading, setUploading] = useState(false);
   const [globalError, setGlobalError] = useState("");
   const [globalSuccess, setGlobalSuccess] = useState("");
 
+  // Super Admin: Kelola Akun Admin
+  const [adminList, setAdminList] = useState<AdminUser[]>([]);
+  const [newAdminUser, setNewAdminUser] = useState("");
+  const [newAdminPass, setNewAdminPass] = useState("");
+  const [newAdminRole, setNewAdminRole] = useState<"ADMIN" | "SUPER_ADMIN">("ADMIN");
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
+
   const loadTournaments = async () => {
-    try {
-      const res = await fetch("/api/tournaments?all=true", { cache: "no-store" });
+    const res = await fetch("/api/tournaments?all=true", { cache: "no-store" });
+    if (res.status === 401) {
+      setCurrentUser(null);
+      return;
+    }
+    const data = await res.json();
+    const list: Tournament[] = data.tournaments || [];
+    setTournaments(list);
+    if (list.length > 0 && !selectedTournamentId) {
+      const firstActive = list.find((t) => t.is_active) || list[0];
+      setSelectedTournamentId(String(firstActive.id));
+    }
+  };
+
+  const loadAdminUsers = async () => {
+    const res = await fetch("/api/admin/users", { cache: "no-store" });
+    if (res.ok) {
       const data = await res.json();
-      const list: Tournament[] = data.tournaments || [];
-      setTournaments(list);
-      if (list.length > 0 && !selectedTournamentId) {
-        const firstActive = list.find((t) => t.is_active) || list[0];
-        setSelectedTournamentId(String(firstActive.id));
+      setAdminList(data.users || []);
+    }
+  };
+
+  const checkSession = async () => {
+    setCheckingAuth(true);
+    try {
+      const res = await fetch("/api/admin/auth/me", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setCurrentUser(data.user);
+        await loadTournaments();
+        if (data.user?.role === "SUPER_ADMIN") {
+          await loadAdminUsers();
+        }
+      } else {
+        setCurrentUser(null);
       }
     } catch {
-      setGlobalError("Gagal memuat daftar event.");
+      setCurrentUser(null);
+    } finally {
+      setCheckingAuth(false);
     }
   };
 
   useEffect(() => {
-    loadTournaments();
+    checkSession();
   }, []);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError("");
+    setLoggingIn(true);
+    try {
+      const res = await fetch("/api/admin/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: loginUsername, password: loginPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLoginError(data.error || "Login gagal.");
+      } else {
+        setLoginUsername("");
+        setLoginPassword("");
+        await checkSession();
+      }
+    } catch {
+      setLoginError("Gagal terhubung ke server.");
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/admin/auth/logout", { method: "POST" });
+    setCurrentUser(null);
+    setBatches([]);
+    setFileName("");
+  };
 
   const handleCreateTournament = async (e: React.FormEvent) => {
     e.preventDefault();
     setGlobalError("");
     setGlobalSuccess("");
-
-    if (!password.trim()) {
-      setGlobalError("Masukkan Password Admin terlebih dahulu.");
-      return;
-    }
-
     setCreatingEvent(true);
     try {
       const res = await fetch("/api/tournaments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          admin_password: password,
           name: newName,
           event_date: newDate,
           location: newLocation,
         }),
       });
       const data = await res.json();
+      if (res.status === 401) {
+        setCurrentUser(null);
+        return;
+      }
       if (!res.ok) {
         setGlobalError(data.error || "Gagal membuat event.");
       } else {
@@ -143,29 +225,64 @@ export default function AdminMultiEventPage() {
   const handleToggleActive = async (t: Tournament) => {
     setGlobalError("");
     setGlobalSuccess("");
-    if (!password.trim()) {
-      setGlobalError("Masukkan Password Admin terlebih dahulu untuk mengubah status event.");
-      return;
-    }
-
     try {
       const res = await fetch("/api/tournaments", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          admin_password: password,
-          id: t.id,
-          is_active: !t.is_active,
-        }),
+        body: JSON.stringify({ id: t.id, is_active: !t.is_active }),
       });
-      const data = await res.json();
+      if (res.status === 401) {
+        setCurrentUser(null);
+        return;
+      }
       if (!res.ok) {
+        const data = await res.json();
         setGlobalError(data.error || "Gagal mengubah status.");
       } else {
         await loadTournaments();
       }
     } catch {
       setGlobalError("Gangguan jaringan.");
+    }
+  };
+
+  const handleCreateAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGlobalError("");
+    setGlobalSuccess("");
+    setCreatingAdmin(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: newAdminUser,
+          password: newAdminPass,
+          role: newAdminRole,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setGlobalError(data.error || "Gagal menambah admin.");
+      } else {
+        setNewAdminUser("");
+        setNewAdminPass("");
+        setGlobalSuccess("Akun admin baru berhasil ditambahkan.");
+        await loadAdminUsers();
+      }
+    } catch {
+      setGlobalError("Gangguan koneksi.");
+    } finally {
+      setCreatingAdmin(false);
+    }
+  };
+
+  const handleDeleteAdmin = async (id: number, username: string) => {
+    if (!confirm(`Hapus akun admin "${username}"?`)) return;
+    const res = await fetch(`/api/admin/users?id=${id}`, { method: "DELETE" });
+    if (res.ok) {
+      setGlobalSuccess(`Akun "${username}" dihapus.`);
+      await loadAdminUsers();
     }
   };
 
@@ -285,10 +402,6 @@ export default function AdminMultiEventPage() {
   };
 
   const handleUploadAll = async () => {
-    if (!password.trim()) {
-      setGlobalError("Masukkan Password Admin terlebih dahulu.");
-      return;
-    }
     if (!selectedTournamentId) {
       setGlobalError("Pilih Event / Kejuaraan tujuan terlebih dahulu.");
       return;
@@ -313,7 +426,6 @@ export default function AdminMultiEventPage() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            admin_password: password,
             tournament_id: Number(selectedTournamentId),
             event_code: batch.eventCode,
             rows: batch.rows,
@@ -321,6 +433,11 @@ export default function AdminMultiEventPage() {
         });
 
         const data = await res.json();
+        if (res.status === 401) {
+          setUploading(false);
+          setCurrentUser(null);
+          return;
+        }
         if (!res.ok) {
           errorSheets++;
           setBatches((prev) =>
@@ -328,11 +445,6 @@ export default function AdminMultiEventPage() {
               i === idx ? { ...b, status: "error", message: data.error || "Gagal" } : b
             )
           );
-          if (res.status === 401) {
-            setGlobalError("Password Admin salah. Upload dihentikan.");
-            setUploading(false);
-            return;
-          }
         } else {
           totalSaved += data.saved || 0;
           setBatches((prev) =>
@@ -361,58 +473,145 @@ export default function AdminMultiEventPage() {
     }
   };
 
+  // Loading cek session
+  if (checkingAuth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-emerald-700 via-emerald-600 to-lime-500">
+        <Loader2 className="h-8 w-8 animate-spin text-white" />
+      </div>
+    );
+  }
+
+  // Tampilan Login jika belum ada session 2 jam
+  if (!currentUser) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-emerald-700 via-emerald-600 to-lime-500 px-4 py-10">
+        <div className="w-full max-w-md rounded-3xl border border-white/30 bg-white p-7 shadow-2xl">
+          <div className="flex flex-col items-center text-center">
+            <img
+              src="/logo-pbsi.png"
+              alt="Logo PBSI"
+              className="h-14 w-14 rounded-2xl border border-emerald-100 bg-emerald-50 p-1.5 object-contain"
+            />
+            <h1 className="mt-4 text-xl font-extrabold text-slate-900">
+              Login Panel Admin PBSI
+            </h1>
+            <p className="mt-1 text-xs text-slate-500">
+              Sesi login otomatis aktif selama 2 jam.
+            </p>
+          </div>
+
+          {loginError && (
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {loginError}
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="mt-5 space-y-4">
+            <div>
+              <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-emerald-900">
+                Username
+              </label>
+              <input
+                type="text"
+                required
+                value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)}
+                placeholder="superadmin"
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-emerald-900">
+                Password
+              </label>
+              <input
+                type="password"
+                required
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loggingIn}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-yellow-400 py-3 text-sm font-extrabold text-emerald-950 shadow-sm transition hover:bg-yellow-300 disabled:opacity-60"
+            >
+              {loggingIn ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
+              {loggingIn ? "Memverifikasi..." : "Masuk ke Dashboard"}
+            </button>
+          </form>
+
+          <div className="mt-5 text-center">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Kembali ke Halaman Utama
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const totalPreviewRows = batches.reduce((acc, b) => acc + b.rows.length, 0);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-emerald-700 via-emerald-600 to-lime-500 px-4 pb-16 pt-6">
       {/* Floating Pill Navbar */}
       <header className="mx-auto max-w-5xl">
-        <nav className="flex items-center justify-between rounded-full border border-white/15 bg-emerald-950/85 px-3 py-2 shadow-xl backdrop-blur-md">
+        <nav className="flex flex-wrap items-center justify-between gap-2 rounded-full border border-white/15 bg-emerald-950/85 px-3 py-2 shadow-xl backdrop-blur-md">
           <Link href="/" className="flex items-center gap-2.5 pl-2">
             <img
               src="/logo-pbsi.png"
               alt="Logo PBSI"
               className="h-8 w-8 rounded-full bg-white p-0.5 object-contain"
             />
-            <span className="text-sm font-bold text-white">Admin Multi-Event PBSI</span>
+            <div className="leading-tight">
+              <span className="block text-sm font-bold text-white">Admin PBSI</span>
+              <span className="text-[10px] font-semibold text-yellow-300">
+                {currentUser.username} ({currentUser.role === "SUPER_ADMIN" ? "Super Admin" : "Admin"})
+              </span>
+            </div>
           </Link>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 rounded-full bg-yellow-400 px-4 py-1.5 text-xs font-bold text-emerald-950 hover:bg-yellow-300"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Kembali ke Web
-          </Link>
+
+          <div className="flex items-center gap-2">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Web Utama
+            </Link>
+            <button
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1 rounded-full bg-yellow-400 px-3.5 py-1.5 text-xs font-extrabold text-emerald-950 hover:bg-yellow-300"
+            >
+              <LogOut className="h-3.5 w-3.5" /> Logout
+            </button>
+          </div>
         </nav>
       </header>
 
       <main className="mx-auto mt-8 max-w-5xl space-y-6">
-        {/* Password Admin Global */}
-        <div className="rounded-3xl border border-white/30 bg-white p-5 shadow-xl">
-          <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-900">
-            <Lock className="h-3.5 w-3.5" /> Password Admin (Wajib diisi untuk kelola event &amp; upload)
-          </label>
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Masukkan ADMIN_PASSWORD dari Vercel"
-            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-          />
+        {globalError && (
+          <div className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700 shadow-sm">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {globalError}
+          </div>
+        )}
 
-          {globalError && (
-            <div className="mt-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              {globalError}
-            </div>
-          )}
-
-          {globalSuccess && (
-            <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              {globalSuccess}
-            </div>
-          )}
-        </div>
+        {globalSuccess && (
+          <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 shadow-sm">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            {globalSuccess}
+          </div>
+        )}
 
         {/* Bagian 1: Kelola Event / Kejuaraan */}
         <div className="rounded-3xl border border-white/30 bg-white p-6 shadow-xl">
@@ -456,7 +655,6 @@ export default function AdminMultiEventPage() {
             </button>
           </form>
 
-          {/* Daftar Event */}
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             {tournaments.map((t) => (
               <div
@@ -471,9 +669,7 @@ export default function AdminMultiEventPage() {
                   <div className="flex items-center gap-2">
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
-                        t.is_active
-                          ? "bg-emerald-600 text-white"
-                          : "bg-slate-400 text-white"
+                        t.is_active ? "bg-emerald-600 text-white" : "bg-slate-400 text-white"
                       }`}
                     >
                       {t.is_active ? "Aktif" : "Arsip"}
@@ -500,7 +696,6 @@ export default function AdminMultiEventPage() {
                 <button
                   type="button"
                   onClick={() => handleToggleActive(t)}
-                  title={t.is_active ? "Arsipkan Event" : "Aktifkan Event"}
                   className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${
                     t.is_active
                       ? "bg-slate-200 text-slate-700 hover:bg-slate-300"
@@ -633,6 +828,98 @@ export default function AdminMultiEventPage() {
             </div>
           )}
         </div>
+
+        {/* Bagian 3: Khusus Super Admin - Kelola Akun Admin Panitia */}
+        {currentUser.role === "SUPER_ADMIN" && (
+          <div className="rounded-3xl border border-yellow-300/60 bg-white p-6 shadow-xl">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-emerald-700" />
+              <h2 className="text-lg font-extrabold text-slate-900">
+                3. Kelola Akun Admin Panitia (Khusus Super Admin)
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500">
+              Tambahkan akun panitia untuk membantu kelola event &amp; upload Excel tanpa memberikan akses Super Admin.
+            </p>
+
+            <form onSubmit={handleCreateAdmin} className="mt-4 grid gap-3 md:grid-cols-12">
+              <input
+                type="text"
+                required
+                value={newAdminUser}
+                onChange={(e) => setNewAdminUser(e.target.value)}
+                placeholder="Username baru"
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-4"
+              />
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={newAdminPass}
+                onChange={(e) => setNewAdminPass(e.target.value)}
+                placeholder="Password (min. 6 karakter)"
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-4"
+              />
+              <select
+                value={newAdminRole}
+                onChange={(e) => setNewAdminRole(e.target.value as "ADMIN" | "SUPER_ADMIN")}
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-emerald-600 focus:outline-none md:col-span-2"
+              >
+                <option value="ADMIN">Admin</option>
+                <option value="SUPER_ADMIN">Super Admin</option>
+              </select>
+              <button
+                type="submit"
+                disabled={creatingAdmin}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60 md:col-span-2"
+              >
+                {creatingAdmin ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+                Tambah
+              </button>
+            </form>
+
+            <div className="mt-4 max-h-[260px] overflow-y-auto rounded-2xl border border-slate-200">
+              <table className="w-full text-left text-sm">
+                <thead className="sticky top-0 bg-emerald-50 text-xs font-bold uppercase text-emerald-900">
+                  <tr>
+                    <th className="px-4 py-2.5">Username</th>
+                    <th className="px-4 py-2.5">Role</th>
+                    <th className="px-4 py-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {adminList.map((adm) => (
+                    <tr key={adm.id}>
+                      <td className="px-4 py-2.5 font-bold text-slate-900">{adm.username}</td>
+                      <td className="px-4 py-2.5">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            adm.role === "SUPER_ADMIN"
+                              ? "bg-yellow-100 text-amber-800"
+                              : "bg-emerald-100 text-emerald-800"
+                          }`}
+                        >
+                          {adm.role}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        {adm.username !== currentUser.username && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAdmin(adm.id, adm.username)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-red-50 px-2.5 py-1 text-xs font-bold text-red-600 hover:bg-red-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Hapus
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );
