@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
 import AdminSponsorPanel from "@/components/AdminSponsorPanel";
+import AdminPaymentSettingsPanel from "@/components/AdminPaymentSettingsPanel";
 import {
   Upload,
   FileSpreadsheet,
@@ -922,6 +923,9 @@ export default function AdminDashboardPage() {
 
         {/* Bagian 4: Khusus Super Admin - Kelola Sponsor & Iklan */}
         {currentUser.role === "SUPER_ADMIN" && <AdminSponsorPanel />}
+
+        {/* Bagian 5: Khusus Super Admin - Pengaturan API Solosmartpay */}
+        {currentUser.role === "SUPER_ADMIN" && <AdminPaymentSettingsPanel />}
       </main>
     </div>
   );
